@@ -6,6 +6,11 @@ which work made money after parts, labour and fuel, and which only looked busy.
 
 Built from PRD 2 in his 31 Dec 2026 brief. Sample data is synthetic.
 
+**Status:** the data layer, the three guardrail views, the export mapper and
+their tests are in and passing (8 tests). The Panel/Lumen `app.py` - the branded
+explorer, the four starter questions, the KPI cards, the upload box and the
+phone layout - is the next step and is not in this repo yet.
+
 ## What it does
 
 - Four starter questions answered from the app's own DuckDB views, no model call.
@@ -33,7 +38,6 @@ Built from PRD 2 in his 31 Dec 2026 brief. Sample data is synthetic.
 python scripts/generate_trades_data.py --end-date 2026-12-31
 python db/init_duckdb.py
 pytest tests/
-panel serve app.py --port 5007
 ```
 
 ## The free ceiling, plainly
