@@ -1,0 +1,9 @@
+Job Card No;Completed;Technician;Suburb;Job Type;Invoice Total;Materials;Hours;Labour;Fuel
+JC-9001;31/12/2026;Van 2 - Andile;Midrand;Burst Geyser;R 0,00;R 180,50;2;R 900,00;R 340,00
+JC-9002;30/12/2026;Van 1 - Sipho;Sandton;JoJo 5000L Backup;R 24 500,00;R 14 200,00;7;R 3 150,00;R 180,00
+JC-9003;29/12/2026;Van 3 - Pieter;Centurion;Electrical COC;R 4 200,00;;4;R 1 800,00;R 380,00
+JC-9004;28/12/2026;Van 1 - Sipho;Sandton;Leaking Tap;R 1 450,00;R 310,00;1,5;R 675,00;R 180,00
+JC-9005;27/12/2026;Van 2 - Andile;Centurion;Leaking Tap;R 0,00;R 240,00;2;R 900,00;R 380,00
+JC-9006;23/12/2026;Van 3 - Pieter;Benoni;Solar PV;R 78 000,00;R 51 400,00;14;R 6 300,00;R 300,00
+JC-9007;22/12/2026;Van 1 - Sipho;Fourways;Burst Geyser;R 5 950,00;R 1 890,00;3,5;R 1 575,00;R 220,00
+JC-9008;21/12/2026;Van 2 - Andile;Midrand;Electrical COC;R 3 800,00;R 620,00;4;R 1 800,00;R 340,00
