@@ -105,7 +105,7 @@ SUGGESTIONS = [
 
 # The rules the PRD asks for, appended to the prompt of every agent that can
 # write an answer. They are the difference between a generic BI chatbot and this
-# clinic's analyst.
+# contractor's analyst.
 HOUSE_RULES = """
 {{ super() }}
 
@@ -118,13 +118,13 @@ HOUSE RULES FOR THIS APP (Trade Margin & Dispatch Analyst, South African contrac
 - End every answer with exactly one line that starts with "Monday:" naming the single next action for the owner.
 """
 
-class MedSpaSQLAgent(SQLAgent):
+class TradesSQLAgent(SQLAgent):
     """SQL agent that writes rand and respects the cohort split."""
 
     template_overrides = {"main": {"instructions": HOUSE_RULES}}
 
 
-class MedSpaVegaLiteAgent(VegaLiteAgent):
+class TradesVegaLiteAgent(VegaLiteAgent):
     """Chart agent: Vega-Lite only, rand labels."""
 
     template_overrides = {"main": {"instructions": HOUSE_RULES}}
@@ -134,7 +134,7 @@ GAP_RULES = """
 {{ super() }}
 
 ANSWERING "WHAT IS MISSING OR UNATTRIBUTED" QUESTIONS:
-- Answer only from the rows the SQL returned, normally v_data_gaps and v_channel_roas. Quote the gap names and counts exactly as they come back.
+- Answer only from the rows the SQL returned, normally v_data_gaps and v_channel_roas_vs_margin. Quote the gap names and counts exactly as they come back.
 - Never name a column that is not in those views. If a figure you want was not returned, say it is not recorded rather than calling it null or inventing a name for it.
 - If v_data_gaps lists no gap for what was asked, say plainly that the records do not show that gap, and name what they do show.
 """
@@ -274,7 +274,7 @@ def rows_markdown(columns: list[str], rows: list[tuple], limit: int = 20,
 
 
 def label_of(column: str) -> str:
-    """A column name a clinic owner reads: total_ad_spend -> Total ad spend."""
+    """A column name a contractor reads: total_ad_spend -> Total ad spend."""
     name = re.sub(r"_zar\b", " (R)", column)
     name = name.replace("_", " ").strip()
     return name[:1].upper() + name[1:]
@@ -443,7 +443,7 @@ def drop_planner_errors(interface) -> None:
         logger.warning("could not drop the planner card: %s", scrubbed(exc))
 
 
-class MedSpaChatAgent(ChatAgent):
+class TradesChatAgent(ChatAgent):
     """
     Narrative agent with a guard.
 
@@ -505,7 +505,7 @@ export function render({ model, el }) {
 """
 
 
-class MedSpaExplorer(ExplorerUI):
+class TradesExplorer(ExplorerUI):
     """
     Lumen's explorer, with the chat/output split built the way this screen needs it.
 
@@ -530,7 +530,7 @@ class MedSpaExplorer(ExplorerUI):
         The fourth starter question is the one a model gets wrong: it invents a
         column (a run asked for an ``ltv`` column that does not exist and the
         plan died on invalid SQL). Its answer has to be exact, so the app answers
-        it from v_data_gaps and v_channel_roas and never sends it to the model.
+        it from v_data_gaps and v_channel_roas_vs_margin and never sends it to the model.
         Every other question goes through Lumen as normal.
         """
         text = messages if isinstance(messages, str) else ""
@@ -602,7 +602,7 @@ class MedSpaExplorer(ExplorerUI):
 # helpers
 # --------------------------------------------------------------------------- #
 def zar(value: float | int | None, cents: bool = False) -> str:
-    """Format a number the way a South African clinic writes it: R 12 450."""
+    """Format a number the way a South African contractor writes it: R 12 450."""
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return "R 0"
     if cents:
@@ -1163,7 +1163,7 @@ def schema_text(db_path: pathlib.Path) -> tuple[str, set[str]]:
 
     This is handed to the agents in their prompt so the model is copying real
     names instead of guessing at them, and it is the allow-list the guard in
-    MedSpaChatAgent checks an answer against.
+    TradesChatAgent checks an answer against.
     """
     # Same configuration as the session connection (read-write): DuckDB refuses
     # two connections to one file that disagree on read-only.
@@ -1419,18 +1419,18 @@ def build_explorer(db_path: pathlib.Path, llm, narrow: bool = False):
     schema, allowed = schema_text(db_path)
     fallback = gaps_markdown(db_path)
 
-    class ClinicSQLAgent(MedSpaSQLAgent):
+    class ClinicSQLAgent(TradesSQLAgent):
         template_overrides = {"main": {"instructions": HOUSE_RULES + schema}}
 
-    class ClinicVegaLiteAgent(MedSpaVegaLiteAgent):
+    class ClinicVegaLiteAgent(TradesVegaLiteAgent):
         template_overrides = {"main": {"instructions": HOUSE_RULES + schema}}
 
-    class ClinicChatAgent(MedSpaChatAgent):
+    class ClinicChatAgent(TradesChatAgent):
         template_overrides = {"main": {"instructions": HOUSE_RULES + GAP_RULES + schema}}
         allowed_names = allowed
         fallback_answer = fallback
 
-    explorer_class = MedSpaExplorer
+    explorer_class = TradesExplorer
     ui = explorer_class(
         data=build_source(db_path),
         llm=llm,
