@@ -1107,7 +1107,6 @@ def build_llm():
 
     logger.warning("free model chain: %s", ", ".join(label for label, _l, _p in providers))
     chain = FailoverLlm(providers)
-    _start_self_test(providers)
     _LLM_CACHE["model"] = providers[0][0]
     _LLM_CACHE["llm"] = chain
     return chain
