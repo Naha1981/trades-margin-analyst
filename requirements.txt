@@ -1,0 +1,10 @@
+panel>=1.9
+panel-material-ui>=0.17
+lumen[ai-openai]>=1.4
+duckdb>=1.1
+pandas>=2.0
+pytest>=8.0
+# panel-material-ui 0.17 renders Markdown through markdown-it-py 4, which needs
+# linkify-it-py 2.x (3.x removed LinkifyIt.pretest and breaks chat rendering)
+linkify-it-py==2.0.3
+google-genai>=1.0
