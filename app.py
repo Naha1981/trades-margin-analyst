@@ -402,15 +402,18 @@ def stamp_last_answer(interface, llm) -> None:
     the model was resolved before the message was made. So the last answer is
     stamped here too, once, whatever produced it.
     """
-    label = getattr(llm, "_resolved_model", None)
-    if not label:
-        return
+    label = (
+        getattr(llm, "_resolved_model", None)
+        or _LLM_CACHE.get("model")
+        or "the free model chain"
+    )
     try:
         for obj in reversed(list(interface.objects)):
             text = getattr(obj, "object", None)
             if not isinstance(text, str) or not text.strip():
                 continue
-            if getattr(obj, "user", None) != "Lumen":
+            user = getattr(obj, "user", None)
+            if user is not None and str(user) not in ("Lumen", "Assistant"):
                 return
             if "Answered by" in text:
                 return
@@ -565,11 +568,16 @@ class TradesExplorer(ExplorerUI):
             # Lumen's planner or its provider gave up. Answer the question the
             # short way - one SELECT, one narration - rather than showing a
             # refusal that reads like a broken app.
+            # The fault card comes out first, before the retry runs: it must
+            # never sit above the answer while a second attempt is still on its
+            # way, which is exactly what a two-minute wait looked like.
+            clear_planner_card(self, instance)
+            drop_planner_errors(instance)
             answer = (
                 await one_query_answer(pathlib.Path(self.db_path), text, narrow=self.narrow)
                 if self.db_path else None
             )
-            if answer:
+            if not answer:
                 clear_planner_card(self, instance)
                 drop_planner_errors(instance)
             instance.send(answer or BUSY_LINE, user="Lumen", respond=False)
