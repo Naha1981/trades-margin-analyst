@@ -45,7 +45,7 @@ from panel_splitjs import Split
 from db.init_duckdb import DEFAULT_DATA_DIR, TABLES, build_database
 from etl.column_mapper import ALIASES, map_dataframe, read_table
 
-logger = logging.getLogger("medspa.llm")
+logger = logging.getLogger("trades.llm")
 
 # A provider error can quote the request it failed on. A key never reaches the
 # logs: anything that looks like one is replaced before it is written.
@@ -192,7 +192,8 @@ Rules:
 - Say "invoiced" or "net profit" explicitly; never let one stand in for the other.
 - If a row has cost_missing true, say its cost is unverified rather than counting it as profit.
 - Never name a column or table that is not in the rows you were given.
-- If the rows cannot answer the question, say what is missing instead of guessing.
+- The rows you are given ARE the data. They are the result of a query that already ran. Never say the data is insufficient, never ask for a report or a file, and never tell the reader to go and find figures somewhere else: read the rows and answer from them.
+- If the rows are empty, say the query returned no rows and name the filter that emptied it. Do not guess.
 - End with one line that starts "Monday:" and names a single concrete action.
 """
 
@@ -295,6 +296,53 @@ def rows_stacked(columns: list[str], rows: list[tuple], limit: int = 20) -> str:
     return "\n\n".join(blocks)
 
 
+# A narration that refuses is worse than no narration: the query already ran
+# and the numbers are on screen, so "the data is insufficient" reads like a
+# broken app. These are the shapes that refusal takes; when one appears the
+# app keeps the numbers and drops the words.
+REFUSAL = re.compile(
+    r"insufficient|not enough (data|information)|no (relevant )?data|cannot (answer|determine|compute)"
+    r"|unable to (answer|determine)|(data|information) (is|are) missing|request the latest"
+    r"|(provide|share|upload) (the |a )?(latest |full |complete )?(report|data|figures|file)"
+    r"|consult (the |your )?(accountant|accounting|finance)|from the accounting department",
+    re.I,
+)
+
+
+def headline_facts(columns: list[str], rows: list[tuple], limit: int = 3) -> str:
+    """
+    The answer's first line, computed from the rows themselves.
+
+    The model phrases the answer, but the number a client reads first must not
+    depend on the model choosing to give it. Each of the first rows is written
+    out with its label and its figures, in rand, straight from the result set.
+    """
+    if not columns or not rows:
+        return ""
+    label = columns[0]
+    figures = [i for i, name in enumerate(columns) if i > 0]
+    lines = []
+    for row in rows[:limit]:
+        parts = []
+        for index in figures:
+            name = columns[index]
+            value = row[index]
+            if value is None:
+                continue
+            if re.search(r"_zar$|_total$|profit|revenue|spend|value|cost", name) and isinstance(value, (int, float)):
+                parts.append(f"{label_of(name).lower()} {zar(value)}")
+            else:
+                parts.append(f"{label_of(name).lower()} {_cell(value)}")
+        if parts:
+            lines.append(f"**{_cell(row[0])}** — " + ", ".join(parts))
+        else:
+            lines.append(f"**{_cell(row[0])}**")
+    head = "\n".join(lines)
+    if len(rows) > limit:
+        head += f"\n\n({len(rows)} rows in total; the first {limit} are above, all of them are in the table.)"
+    return head
+
+
 async def one_query_answer(db_path: pathlib.Path, question: str,
                            narrow: bool = False) -> str | None:
     """
@@ -353,6 +401,7 @@ async def one_query_answer(db_path: pathlib.Path, question: str,
         return None
 
     table = rows_markdown(columns, rows, narrow=narrow)
+    facts = headline_facts(columns, rows)
     payload = (
         f"Question: {question}\n\n"
         f"Rows returned ({len(rows)}):\n{table}"
@@ -360,15 +409,23 @@ async def one_query_answer(db_path: pathlib.Path, question: str,
     try:
         narration = await llm.invoke([{"role": "user", "content": payload}], system=NARRATE_SYSTEM)
     except Exception:
-        return None
+        narration = ""
     text = text_of(narration).strip()
-    if not text:
+    # The numbers come first and come from the rows. The model's words follow,
+    # and are dropped when they refuse the data that is already on screen - a
+    # refusal under a correct table is worse than no commentary at all.
+    if text and REFUSAL.search(text):
+        logger.warning("dropped a narration that refused its own rows: %s", text[:120])
+        text = ""
+    opening = facts or text
+    if not opening:
         return None
+    body = f"{opening}\n\n{text}" if (facts and text) else opening
     # Say which free provider answered. Lumen stamps only the messages it
     # makes itself, and this answer is written here, so the line goes in the
     # text: every answer then says what produced it.
     answered_by = getattr(llm, "_resolved_model", None) or "the free model chain"
-    return f"{text}\n\n{table}\n\n```sql\n{sql}\n```\n\n*Answered by {answered_by}*"
+    return f"{body}\n\n{table}\n\n```sql\n{sql}\n```\n\n*Answered by {answered_by}*"
 
 
 PLANNER_ERROR_CARD = re.compile(
@@ -1573,7 +1630,7 @@ def mapping_table(report: dict, filename: str) -> str:
 # --------------------------------------------------------------------------- #
 # the app
 # --------------------------------------------------------------------------- #
-BASE_DB_PATH = pathlib.Path(tempfile.gettempdir()) / "medspa-base" / "medspa.duckdb"
+BASE_DB_PATH = pathlib.Path(tempfile.gettempdir()) / "trades-base" / "trades.duckdb"
 
 
 def base_database() -> pathlib.Path:
@@ -1596,7 +1653,7 @@ def base_database() -> pathlib.Path:
 
 
 def create_app():
-    session_dir = pathlib.Path(tempfile.mkdtemp(prefix="medspa-session-"))
+    session_dir = pathlib.Path(tempfile.mkdtemp(prefix="trades-session-"))
     data_dir = session_dir / "data"
     data_dir.mkdir()
     for table in TABLES:
