@@ -309,12 +309,22 @@ async def one_query_answer(db_path: pathlib.Path, question: str,
     """
     llm = build_llm()
 
-    # The suburb filter offers what the job cards actually contain.
-    SUBURBS[:] = ["All suburbs"] + [
-        row[0] for row in state["con"].execute(
-            "SELECT DISTINCT suburb FROM jobs_cost_profit ORDER BY suburb"
-        ).fetchall()
-    ]
+    # The suburb filter offers what the job cards actually contain. This runs
+    # outside the page session, where there is no ``state``, so it opens its
+    # own connection - reading it off the session was what made every fallback
+    # answer die with a NameError and leave the chat blank.
+    try:
+        con = duckdb.connect(str(db_path))
+        try:
+            SUBURBS[:] = ["All suburbs"] + [
+                row[0] for row in con.execute(
+                    "SELECT DISTINCT suburb FROM jobs_cost_profit ORDER BY suburb"
+                ).fetchall()
+            ]
+        finally:
+            con.close()
+    except Exception as exc:  # pragma: no cover - data shape
+        logger.warning("could not read the suburb list: %s", scrubbed(exc))
     if llm is None or not question.strip():
         return None
     schema, _allowed = cached_schema(db_path)
