@@ -6,16 +6,26 @@ which work made money after parts, labour and fuel, and which only looked busy.
 
 Built from PRD 2 in his 31 Dec 2026 brief. Sample data is synthetic.
 
-**Status:** the data layer, the three guardrail views, the export mapper and
-their tests are in and passing (8 tests). The Panel/Lumen `app.py` - the branded
-explorer, the four starter questions, the KPI cards, the upload box and the
-phone layout - is the next step and is not in this repo yet.
+**Status:** live and proven signed out at 390x844 on
+https://trades-margin-analyst.onrender.com/app (free Render instance, so the
+first visit can take about 90 seconds to wake it). Proven there: the four KPI
+cards read from the views; the starter questions answer from the views and stack
+their rows on a phone; a Sage job-card export uploads, maps its columns and
+recomputes every KPI from the file. A typed question is proven to run its SQL
+and print the number, the SQL and the rows; the model that phrases it is on a
+free tier that runs out, and the app then says so plainly instead of inventing
+an answer.
 
 ## What it does
 
 - Four starter questions answered from the app's own DuckDB views, no model call.
 - A typed question goes to a free model, which writes one SELECT; the app runs it
-  and narrates the rows. Guarded so the model cannot invent a column.
+  and narrates the rows. Guarded so the model cannot invent a column. The first
+  line of the answer is computed from the rows themselves, so the number a client
+  reads first never depends on the model choosing to give it, and a narration
+  that refuses the data it was handed ("insufficient information") is dropped
+  rather than printed under a correct table. The answer ends with the SQL and the
+  rows, stacked on a phone, and the provider that produced it.
 - CSV upload of a Sage / Xero / Excel job card export, with a column map showing
   which source column fed which field.
 - Phone layout: one column at 390px, rows stacked with their column names.
@@ -53,3 +63,17 @@ The chat runs on free tiers, and a free tier is a small daily allowance:
 One typed question costs two to five model calls, so this demo supports a handful
 of questions a day, not a queue of clients. Nothing here is paid and no card is
 on file. The four starter questions cost no model calls at all.
+
+Two limits worth stating plainly, because both were seen on the live app:
+
+- When every free provider is capped, a typed question answers with "the
+  assistant is busy right now" and the starter questions and the upload keep
+  working. It does not fail silently and it does not make a number up.
+- Lumen's own planner does not work with these providers on this version: it
+  raises `'str' object has no attribute 'chain_of_thought'` and the app falls
+  back to the two-call path (one SELECT, one narration) for every typed
+  question. The fallback is the path that is proven; the planner is not.
+- The model's reply arrives as a provider object, not text, and with escaped
+  newlines in it. Both are read properly here (`text_of`, and unescaping in
+  `safe_sql`); stringifying the object was what made DuckDB reject a valid query
+  with `syntax error at or near "\"`.
