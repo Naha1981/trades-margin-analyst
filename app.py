@@ -214,6 +214,11 @@ def cached_schema(db_path: pathlib.Path) -> tuple[str, set[str]]:
 def safe_sql(text: str) -> str | None:
     """The single read-only statement in a model reply, or None."""
     raw = (text or "").strip()
+    # A provider that returns its reply JSON-encoded hands back the two
+    # characters backslash and n where a newline belongs, and DuckDB then fails
+    # with 'syntax error at or near "\\"'. The model means a newline.
+    if "\\n" in raw:
+        raw = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "    ")
     raw = re.sub(r"^```[a-zA-Z]*\s*", "", raw)
     raw = re.sub(r"\s*```$", "", raw).strip()
     # Check the whole reply first: "CREATE VIEW x AS SELECT 1" would otherwise
@@ -245,9 +250,13 @@ def _run_sql(db_path: pathlib.Path, sql: str) -> tuple[list[str], list[tuple], s
         con.close()
 
 
-def _cell(value) -> str:
+def _cell(value, column: str = "") -> str:
     if value is None:
         return "—"
+    if isinstance(value, (int, float)) and re.search(
+        r"_zar$|_total$|profit|revenue|spend|cost|value|fee", column or ""
+    ):
+        return zar(value)
     if isinstance(value, float):
         return f"{value:,.2f}".rstrip("0").rstrip(".") if abs(value) < 1000 else f"{value:,.0f}".replace(",", " ")
     return str(value)
@@ -270,7 +279,9 @@ def rows_markdown(columns: list[str], rows: list[tuple], limit: int = 20,
         return rows_stacked(columns, rows, limit)
     head = "| " + " | ".join(columns) + " |"
     rule = "|" + "|".join("---" for _ in columns) + "|"
-    body = "\n".join("| " + " | ".join(_cell(v) for v in row) + " |" for row in rows[:limit])
+    body = "\n".join(
+        "| " + " | ".join(_cell(v, c) for v, c in zip(row, columns)) + " |" for row in rows[:limit]
+    )
     return "\n".join([head, rule, body])
 
 
@@ -284,12 +295,14 @@ def label_of(column: str) -> str:
 def rows_stacked(columns: list[str], rows: list[tuple], limit: int = 20) -> str:
     """One block per row, one named line per value: the phone version."""
     if len(columns) == 1:
-        return "\n".join(f"- {label_of(columns[0])}: {_cell(row[0])}" for row in rows[:limit])
+        return "\n".join(
+            f"- {label_of(columns[0])}: {_cell(row[0], columns[0])}" for row in rows[:limit]
+        )
     blocks = []
     for row in rows[:limit]:
         lines = [f"**{_cell(row[0])}**"]
         lines.extend(
-            f"- {label_of(column)}: {_cell(value)}"
+            f"- {label_of(column)}: {_cell(value, column)}"
             for column, value in zip(columns[1:], row[1:])
         )
         blocks.append("\n".join(lines))
@@ -387,10 +400,13 @@ async def one_query_answer(db_path: pathlib.Path, question: str,
             reply = await llm.invoke(messages, system=system)
         except Exception:
             return None
-        sql = safe_sql(reply if isinstance(reply, str) else str(reply))
+        # Groq hands back a ChatCompletion object, not a string. Stringifying it
+        # puts the whole object in the "SQL" and the parser dies on the tail.
+        reply_text = text_of(reply)
+        sql = safe_sql(reply_text)
         if sql is None:
             error = "the reply was not a single SELECT statement"
-            logger.warning("one-query: reply was not one SELECT: %s", str(reply)[:200])
+            logger.warning("one-query: reply was not one SELECT: %s", reply_text[:200])
         else:
             columns, rows, error = _run_sql(db_path, sql)
             if error is None:
