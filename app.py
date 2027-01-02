@@ -390,14 +390,18 @@ async def one_query_answer(db_path: pathlib.Path, question: str,
         sql = safe_sql(reply if isinstance(reply, str) else str(reply))
         if sql is None:
             error = "the reply was not a single SELECT statement"
+            logger.warning("one-query: reply was not one SELECT: %s", str(reply)[:200])
         else:
             columns, rows, error = _run_sql(db_path, sql)
             if error is None:
+                logger.info("one-query: %d rows, %d columns", len(rows), len(columns))
                 break
+            logger.warning("one-query SQL failed (%s): %s", error, sql[:200])
         system = SQL_SYSTEM.format(schema=schema) + (
             f"\nThe previous attempt failed: {error}\nWrite a corrected query."
         )
     if error is not None:
+        logger.warning("one-query gave up after two attempts: %s", error)
         return None
 
     table = rows_markdown(columns, rows, narrow=narrow)
@@ -417,9 +421,11 @@ async def one_query_answer(db_path: pathlib.Path, question: str,
     if text and REFUSAL.search(text):
         logger.warning("dropped a narration that refused its own rows: %s", text[:120])
         text = ""
-    opening = facts or text
-    if not opening:
+    if not columns:
         return None
+    opening = facts or text or "The query returned no rows for that question."
+    if not facts and not text:
+        logger.warning("one-query: no narration, answering from the rows alone")
     body = f"{opening}\n\n{text}" if (facts and text) else opening
     # Say which free provider answered. Lumen stamps only the messages it
     # makes itself, and this answer is written here, so the line goes in the
