@@ -779,27 +779,26 @@ def _google_chain(api_key: str) -> list[tuple[str, object, object]]:
     One chain entry per Google model, the ones answering now first.
 
     A free Google key caps each model separately, so a cap on one model has to
-    move the question to the next model rather than end it. Each entry is
-    probed once at startup; the models that answer are put in front and the
-    silent ones stay behind them, which is where a cap that resets puts them
-    back through the reprobe.
+    move the question to the next model rather than end it. The order is fixed
+    and nothing is probed here: a probe is a live request with a timeout, and
+    running four of them while the page is being built is what left the chat
+    dead on a cold start. The failover demotes a capped model on the first
+    question instead, and the reprobe puts it back once its cap resets.
     """
     preferred = os.environ.get("GOOGLE_MODEL")
     candidates = list(dict.fromkeys(([preferred] if preferred else []) + list(GOOGLE_MODELS)))
-    answering: list[tuple[str, object, object]] = []
-    silent: list[tuple[str, object, object]] = []
+    chain: list[tuple[str, object, object]] = []
     for model in candidates:
         try:
             llm = Google(api_key=api_key, model_kwargs={"default": {"model": model}})
         except Exception:  # pragma: no cover - provider library
             continue
-        entry = (
+        chain.append((
             f"google:{model}",
             llm,
             lambda key=api_key, name=model: _google_answers(key, name),
-        )
-        (answering if _google_answers(api_key, model) else silent).append(entry)
-    return answering + silent
+        ))
+    return chain
 
 
 
@@ -1070,12 +1069,13 @@ def build_llm():
     """
     The free model chain: Groq, then Google AI Studio, then OpenRouter.
 
-    A client cannot run on a key that dies after a hundred questions, so every
-    provider is probed with one tiny live request at startup and the ones that
-    answer are tried first. A provider that has a key but fails its probe still
-    stays in the chain, behind the others: its cap resets, and the failover is
-    what puts it back rather than a restart. Every key comes from his vault;
-    nothing here signs up for anything and nothing costs money.
+    The chain is built from the keys alone, with no live request: every
+    provider that has a key goes in, in the order that answered last. Probing
+    at build time blocked the server loop for a minute or more on a cold start,
+    which made the chat look dead and restarted the free instance. The first
+    question now pays that cost, and the failover demotes a capped provider
+    from there on. Every key comes from his vault; nothing here signs up for
+    anything and nothing costs money.
     """
     if "llm" in _LLM_CACHE:
         return _LLM_CACHE["llm"]
@@ -1084,7 +1084,9 @@ def build_llm():
 
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
-        model = _model_for_free_tier(groq_key) or os.environ.get("GROQ_MODEL") or GROQ_CANDIDATES[0]
+        # No probe here: GROQ_MODEL if it is set, else the largest free model.
+        # A capped model demotes itself on the first question it fails.
+        model = os.environ.get("GROQ_MODEL") or GROQ_CANDIDATES[0]
         try:
             providers.append((
                 f"groq:{model}",
@@ -1100,7 +1102,7 @@ def build_llm():
 
     openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if openrouter_key:
-        model = _openrouter_model(openrouter_key) or os.environ.get("OPENROUTER_MODEL") or OPENROUTER_FREE_MODELS[0]
+        model = os.environ.get("OPENROUTER_MODEL") or OPENROUTER_FREE_MODELS[0]
         try:
             providers.append((
                 f"openrouter:{model}",
