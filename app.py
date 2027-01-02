@@ -188,6 +188,13 @@ Rules:
 - Use only the tables, views and columns listed above. Never invent a name.
 - Amounts are already rand. Do not divide or convert them.
 - Aggregate when the question asks for a total or a comparison.
+- For profit or loss, use the view built for it: v_suburb_profitability (net_profit_zar,
+  loss_making_jobs), v_channel_roas_vs_margin (profit_after_spend_zar) or v_stalled_quotes.
+  Prefer a view's own figure over recomputing one from the raw columns, and say which
+  figure you used in the alias, for example net_profit_zar.
+- When the question asks what lost money, made a loss or is unprofitable, filter to rows
+  where that profit column is below zero. The least profitable row is not an answer to a
+  loss question if its profit is positive.
 - No trailing semicolon, no code fences, no explanation.
 """
 
