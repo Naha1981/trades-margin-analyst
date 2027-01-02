@@ -67,6 +67,14 @@ def text_of(output):
     """
     if isinstance(output, str):
         text = output
+    elif getattr(output, "choices", None):
+        # An OpenAI-style reply (Groq, OpenRouter, any openai-compatible
+        # provider): the words are in choices[0].message.content. Stringifying
+        # the object puts "ChatCompletion(id=..., refusal=None, ...)" into the
+        # SQL, and DuckDB rejects the tail as a syntax error.
+        message = getattr(output.choices[0], "message", None)
+        content = getattr(message, "content", None)
+        return content if isinstance(content, str) else str(output)
     else:
         parts: list[str] = []
         for candidate in (getattr(output, "candidates", None) or []):
